@@ -76,3 +76,8 @@ int usbd_ep_read(const uint8_t ep, uint8_t *data, uint32_t max_data_len, uint32_
 {
     return usb_dc_ep_read(usb, ep, data, max_data_len, read_bytes);
 }
+
+int usbd_ep_read_setup(uint8_t *data, uint32_t max_data_len, uint32_t *read_bytes)
+{
+    return usb_dc_ep_read_setup(usb, data, max_data_len, read_bytes);
+}

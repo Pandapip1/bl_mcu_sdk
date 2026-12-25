@@ -185,6 +185,7 @@ int usbd_ep_write(const uint8_t ep, const uint8_t *data, uint32_t data_len, uint
  * @return 0 on success, negative errno code on fail.
  */
 int usbd_ep_read(const uint8_t ep, uint8_t *data, uint32_t max_data_len, uint32_t *read_bytes);
+int usbd_ep_read_setup(uint8_t *data, uint32_t max_data_len, uint32_t *read_bytes);
 
 /**
  * @}

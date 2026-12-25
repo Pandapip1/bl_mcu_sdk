@@ -987,8 +987,7 @@ static void usbd_ep0_setup_handler(void)
     * OUT transfer, Setup packet,
     * reset request message state machine
     */
-    if (usbd_ep_read(USB_CONTROL_OUT_EP0, (uint8_t *)setup,
-                     sizeof(struct usb_setup_packet), NULL) < 0) {
+    if (usbd_ep_read_setup((uint8_t *)setup, sizeof(struct usb_setup_packet), NULL) < 0) {
         USBD_LOG_ERR("Read Setup Packet failed\r\n");
         usbd_ep_set_stall(USB_CONTROL_IN_EP0);
         return;
