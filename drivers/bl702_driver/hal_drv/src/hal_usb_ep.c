@@ -15,6 +15,20 @@ static uint8_t usb_ep_is_enabled(usb_dc_device_t *d, uint8_t ep)
     return d->in_ep[ep_idx].ep_ena;
 }
 
+static void read_fifo(uint8_t ep_idx, uint8_t *data, uint32_t data_len, uint32_t *read_bytes)
+{
+    uint32_t read_count = USB_Get_EPx_RX_FIFO_CNT(ep_idx);
+    read_count = read_count < data_len ? read_count : data_len;
+
+    /* Data in the FIFOs is always stored per 8-bit word*/
+    uintptr_t ep_rx_fifo_addr = USB_BASE + USB_EP0_RX_FIFO_RDATA_OFFSET + ep_idx * 0x10;
+    fifocopy_to_mem((void *)ep_rx_fifo_addr, data, read_count);
+
+    if (read_bytes) {
+        *read_bytes = read_count;
+    }
+}
+
 /**
  * @brief Write data to the specified endpoint
  *
@@ -37,7 +51,6 @@ static uint8_t usb_ep_is_enabled(usb_dc_device_t *d, uint8_t ep)
 int usb_dc_ep_write(struct device *dev, const uint8_t ep, const uint8_t *data, uint32_t data_len, uint32_t *ret_bytes)
 {
     uint8_t ep_idx;
-    uint32_t timeout = 0x00FFFFFF;
     uintptr_t ep_tx_fifo_addr;
 
     usb_dc_device_t *d = (usb_dc_device_t *)dev;
@@ -58,13 +71,8 @@ int usb_dc_ep_write(struct device *dev, const uint8_t ep, const uint8_t *data, u
         return -USB_DC_ADDR_ERR;
     }
 
-    /* Check if ep free */
-    while (!USB_Is_EPx_RDY_Free(ep_idx) && (d->in_ep[ep_idx].ep_cfg.ep_type != USBD_EP_TYPE_ISOC)) {
-        timeout--;
-
-        if (!timeout) {
-            return -USB_DC_EP_TIMEOUT_ERR;
-        }
+    if (!USB_Is_EPx_RDY_Free(ep_idx) && (d->in_ep[ep_idx].ep_cfg.ep_type != USBD_EP_TYPE_ISOC)) {
+        return -USB_DC_EP_BUSY_ERR;
     }
 
     if (!data_len) {
@@ -82,16 +90,9 @@ int usb_dc_ep_write(struct device *dev, const uint8_t ep, const uint8_t *data, u
         data_len = d->in_ep[ep_idx].ep_cfg.ep_mps;
     }
 
-    /* Wait for FIFO space available */
-    do {
-        uint32_t avail_space = USB_Get_EPx_TX_FIFO_CNT(ep_idx);
-
-        if (avail_space >= d->in_ep[ep_idx].ep_cfg.ep_mps) {
-            break;
-        }
-
-        //USB_DC_LOG_ERR("EP%d have remain data\r\n", ep_idx);
-    } while (1);
+    if (USB_Get_EPx_TX_FIFO_CNT(ep_idx) < d->in_ep[ep_idx].ep_cfg.ep_mps) {
+        return -USB_DC_EP_BUSY_ERR;
+    }
 
     /*
      * Write data to FIFO, make sure that we are protected against
@@ -145,9 +146,6 @@ int usb_dc_ep_read(struct device *dev, const uint8_t ep, uint8_t *data, uint32_t
 {
     usb_dc_device_t *d = (usb_dc_device_t *)dev;
     uint8_t ep_idx = USB_EP_GET_IDX(ep);
-    uint32_t read_count;
-    uintptr_t ep_rx_fifo_addr;
-    uint32_t timeout = 0x00FFFFFF;
 
     /* Check if OUT ep */
     if (USB_EP_GET_DIR(ep) != USB_EP_DIR_OUT) {
@@ -163,13 +161,8 @@ int usb_dc_ep_read(struct device *dev, const uint8_t ep, uint8_t *data, uint32_t
         return -USB_DC_ADDR_ERR;
     }
 
-    /* Check if ep free */
-    while (!USB_Is_EPx_RDY_Free(ep_idx) && (d->out_ep[ep_idx].ep_cfg.ep_type != USBD_EP_TYPE_ISOC)) {
-        timeout--;
-
-        if (!timeout) {
-            return -USB_DC_EP_TIMEOUT_ERR;
-        }
+    if (!USB_Is_EPx_RDY_Free(ep_idx) && (d->out_ep[ep_idx].ep_cfg.ep_type != USBD_EP_TYPE_ISOC)) {
+        return -USB_DC_EP_BUSY_ERR;
     }
 
     if (!data_len) {
@@ -180,17 +173,7 @@ int usb_dc_ep_read(struct device *dev, const uint8_t ep, uint8_t *data, uint32_t
         }
     }
 
-    read_count = USB_Get_EPx_RX_FIFO_CNT(ep_idx);
-    read_count = read_count < data_len ? read_count : data_len;
-
-    /* Data in the FIFOs is always stored per 8-bit word*/
-    ep_rx_fifo_addr = (USB_BASE + USB_EP0_RX_FIFO_RDATA_OFFSET + ep_idx * 0x10);
-    fifocopy_to_mem((void *)ep_rx_fifo_addr, data, read_count);
-
-    if (read_bytes) {
-        *read_bytes = read_count;
-    }
-
+    read_fifo(ep_idx, data, data_len, read_bytes);
     return USB_DC_OK;
 }
 
@@ -297,5 +280,7 @@ int usb_dc_send_from_ringbuffer(struct device *dev, Ring_Buffer_Type *rb, uint8_
  */
 int usb_dc_ep_read_setup(struct device *dev, uint8_t *data, uint32_t data_len, uint32_t *read_bytes)
 {
-    return usb_dc_ep_read(dev, USB_CONTROL_OUT_EP0, data, data_len, read_bytes);
+    (void)dev;
+    read_fifo(EP_ID0, data, data_len, read_bytes);
+    return USB_DC_OK;
 }
